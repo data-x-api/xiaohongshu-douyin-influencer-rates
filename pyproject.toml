@@ -1,0 +1,79 @@
+# The PyPI package: the same file as in this folder, with a command of its own.
+[build-system]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "xiaohongshu-douyin-influencer-rates"
+version = "1.0.0"
+description = "小红书、抖音达人报价批量查询：按类目、粉丝数、报价找蒲公英和星图达人，导出 CSV，不用登录，40 位 $0.008 起。Find RedNote (Xiaohongshu) and Douyin influencers with their rates, export to CSV, no login."
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "DataXAPI (Aurevant LLC)", email = "support@dataxapi.com" }]
+keywords = ["小红书达人报价", "抖音达人报价", "蒲公英", "星图", "博主报价", "KOL 报价", "达人筛选", "粉丝画像", "xiaohongshu influencer", "douyin influencer", "rednote", "china kol", "influencer rates", "influencer marketing", "dataxapi"]
+requires-python = ">=3.9"
+# Standard library only.
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Natural Language :: Chinese (Simplified)",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.scripts]
+xiaohongshu-douyin-influencer-rates = "xiaohongshu_douyin_influencer_rates:main"
+
+[project.urls]
+Homepage = "https://dataxapi.com/zh/tools/china-influencer-rates/?ref=pypi-xiaohongshu-douyin-influencer-rates"
+Documentation = "https://dataxapi.com/zh/guides/xiaohongshu-pgy-creator-rates/?ref=pypi-xiaohongshu-douyin-influencer-rates"
+Source = "https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates"
+Issues = "https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/issues"
+Pricing = "https://dataxapi.com/pricing/?ref=pypi-xiaohongshu-douyin-influencer-rates"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["LICENSE", "README.md", "influencer_rates.py"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"influencer_rates.py" = "xiaohongshu_douyin_influencer_rates/__init__.py"
+
+# The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+# Prices outside code go into code: PyPI sets what stands between two dollar signs as a formula.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(#([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates#\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\b(ref|button)=gh-xiaohongshu-douyin-influencer-rates'
+replacement = '\1=pypi-xiaohongshu-douyin-influencer-rates'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'git clone https://github\.com/data\-x\-api/xiaohongshu\-douyin\-influencer\-rates && cd xiaohongshu-douyin-influencer-rates'
+replacement = 'pipx install xiaohongshu-douyin-influencer-rates'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(python3 |(?<=`))influencer_rates\.py'
+replacement = 'xiaohongshu-douyin-influencer-rates'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'cp \.env\.example \.env'
+replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?ms)(\$\d(?:[\d.,]*\d)?)(?=[^`\n]*(?:`[^`\n]*`[^`\n]*)*$)(?=(?:(?!```).)*(?:```(?:(?!```).)*```(?:(?!```).)*)*\Z)'
+replacement = '`\1`'

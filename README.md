@@ -52,7 +52,7 @@ cp .env.example .env                     # 填 Key：https://dataxapi.com/zh/sig
 python3 influencer_rates.py xiaohongshu 咖啡 --followers-min 1万 --rate-max 8000
 ```
 
-不想下载代码，装了 [uv](https://docs.astral.sh/uv/) 的直接 `uvx --from https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/archive/refs/heads/main.tar.gz xiaohongshu-douyin-influencer-rates douyin 美食 --followers-min 10万`，也可以 `pipx install https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/archive/refs/heads/main.tar.gz`，参数都一样，`.env` 和结果都在当前文件夹。
+不想下载代码，装了 [uv](https://docs.astral.sh/uv/) 的直接 `uvx xiaohongshu-douyin-influencer-rates douyin 美食 --followers-min 10万`，也可以 `pipx install xiaohongshu-douyin-influencer-rates`，参数都一样，`.env` 和结果都在当前文件夹。
 
 每次都先写明最多花多少，输入 `y` 才开始；交给 AI 或定时任务跑的，看过报价再加 `--yes`。
 
@@ -142,7 +142,7 @@ python3 influencer_rates.py xiaohongshu 咖啡 --followers-min 10k --rate-max 80
 python3 influencer_rates.py links list.txt --add audience --en
 ```
 
-No code to download with [uv](https://docs.astral.sh/uv/): `uvx --from https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/archive/refs/heads/main.tar.gz xiaohongshu-douyin-influencer-rates douyin 美食 --en`, or `pipx install https://github.com/data-x-api/xiaohongshu-douyin-influencer-rates/archive/refs/heads/main.tar.gz`.
+No code to download with [uv](https://docs.astral.sh/uv/): `uvx xiaohongshu-douyin-influencer-rates douyin 美食 --en`, or `pipx install xiaohongshu-douyin-influencer-rates`.
 
 - **It quotes first.** Every run prints the most it can cost and starts once you type `y`; in a script or an agent, add `--yes`. It never goes over that amount.
 - **Prices on December 25, 2026:** a page of 20 creators is $0.04 on RedNote and $0.004 on Douyin; a RedNote creator from your list $0.04, a Douyin one at most $0.006; audience data $0.04 or $0.004 a creator.

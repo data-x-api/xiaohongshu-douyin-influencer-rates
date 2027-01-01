@@ -283,5 +283,72 @@ class Tool(Base):
         self.assertEqual(self.table("rednote-creators-咖啡.csv")[3]["Image note (CNY)"], "300")
 
 
+class ArchivedRates(unittest.TestCase):
+    def test_default_offline_and_previous_file(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(app, "http", side_effect=AssertionError("offline")):
+            def run(args):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(app.main(args), 0)
+                return json.loads(output.getvalue())
+
+            first = run([])
+            self.assertNotIn("change", first[0])
+            path = Path(folder) / "first.json"
+            path.write_text(json.dumps(first))
+            second = run(["--demo-day", "2", "--previous", str(path)])
+            self.assertIn("change", second[0])
+            self.assertEqual(run(["--snapshot", str(path)]), first)
+
+    def test_real_xingtu_card_round_trip_and_settlement(self):
+        # The standalone example repository has no monorepo sample library.
+        samples = Path(__file__).resolve().parent / "../../../samples"
+        sample = samples / "douyin.xingtu.creators.rates.get/_example/normal.json"
+        card = json.loads(sample.read_text())["saved"]["items"][0] if samples.is_dir() else {
+            "creator_id": "00012345678901234567890", "currency": "CNY", "rates": [
+                {"name": "植入视频", "amount": "400000", "settlement": "固定价格", "open": True},
+                {"name": "定制视频", "amount": "500000", "settlement": "固定价格", "open": True},
+                {"name": "按自然播放量结算", "amount": None, "settlement": "按自然播放量结算", "open": False}]}
+        row = {**card, "platform": "douyin", "observed": "2026-12-29T12:00:00+08:00"}
+        first = app.replay([row])
+        self.assertEqual(first[0]["creator_id"], card["creator_id"])
+        self.assertEqual(first[0]["rates"], card["rates"])
+        self.assertEqual((first[0]["currency"], first[0]["unit"]), ("CNY", "元"))
+        self.assertEqual(first[0]["missing"], ["按自然播放量结算"])
+        rates = [{**rate} for rate in reversed(card["rates"])]
+        rates[-1]["amount"] = "400050"
+        rates[-3]["amount"] = "200"
+        later = {**row, "observed": "2026-12-29T04:00:01Z", "rates": rates}
+        item = app.replay([later], first)[0]
+        self.assertEqual(item["rates"], rates)
+        self.assertEqual(item["change"]["植入视频"], "50")
+        self.assertEqual(item["change"]["定制视频"], "0")
+        self.assertNotIn("按自然播放量结算", item["change"])
+        for change in ({"currency": "USD"}, {"unit": "分"}, {"creator_id": "001"}):
+            self.assertNotIn("change", app.replay([{**later, **change}], first)[0])
+        for edit in ({"settlement": "按自然播放量结算"}, {"amount": None}, {"name": "新形式"}):
+            replacement = {**later, "rates": [{**rates[-1], **edit}]}
+            self.assertNotIn("change", app.replay([replacement], first)[0])
+
+    def test_compare_by_market_id_and_format(self):
+        xhs, dy = app.demo_rows(1)
+        first = app.replay([xhs, xhs, dy])
+        self.assertEqual(len(first), 2)
+        self.assertEqual(first[0]["missing"], ["rate_video_note"])
+        self.assertEqual(first[0]["id"], "00012345678901234567890")
+        second = app.replay(app.demo_rows(2), first)
+        self.assertEqual(second[0]["change"], {"rate_image_note": "50"})
+        self.assertEqual(second[1]["change"], {"rate_integrated": "0", "rate_custom": "0"})
+        self.assertEqual(second[1]["currency"], "CNY")
+        self.assertNotIn("change", app.replay([{**xhs, "observed": "2026-12-29T04:00:00Z"}], first)[0])
+        self.assertNotIn("change", app.replay([app.demo_rows(2)[0]], [first[1]])[0])
+        self.assertIsNone(app.amount("10w+"))
+        self.assertIsNone(app.amount("NaN"))
+        with self.assertRaises(ValueError):
+            app.replay([{**xhs, "currency": "USD"}])
+        with self.assertRaises(ValueError):
+            app.replay([xhs, {**xhs, "ext": {}}])
+
+
 if __name__ == "__main__":
     unittest.main()

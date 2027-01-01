@@ -2,6 +2,13 @@
 """小红书、抖音达人报价批量查询：按关键词、类目、粉丝数、报价找达人，或给一份主页链接名单，存成 CSV 和 Markdown。
 Find RedNote (Xiaohongshu) and Douyin influencers by keyword, category, followers and rate, or look up a list of links.
 
+    python3 influencer_rates.py > day1.json          无参数只输出人工离线样例
+    python3 influencer_rates.py --demo-day 2 --previous day1.json
+    python3 influencer_rates.py --snapshot today.json --previous day1.json
+
+本地 JSON 数组中每项加 platform 和带时区的 observed。可用达人档案 id + ext，
+或在星图商业报价原项 creator_id + currency + rates 上加 platform="douyin" 和 observed。
+只比较同平台、编号、币种、单位和合作形式的固定报价。CNY 单位为元。缺价列在 missing。
     python3 influencer_rates.py xiaohongshu 咖啡 --followers-min 1万 --rate-max 8000     先报价，同意了才取
     python3 influencer_rates.py douyin 美食 --followers-min 10万 --count 100 --yes
     python3 influencer_rates.py links 名单.txt --add audience --yes                      一批主页链接，补粉丝画像
@@ -415,7 +422,7 @@ def file_name(parts):
 
 def fetched(api):
     """数据是什么时候取的：接着跑的，前后不是一个时间。"""
-    show = lambda at: datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")
+    show = lambda at: datetime.fromtimestamp(at).astimezone().isoformat(timespec="minutes")
     times = [show(at) for at in (min(api.used.values()), max(api.used.values()))] if api.used else []
     return say(" 到 ", " to ").join(dict.fromkeys(times))
 
@@ -524,8 +531,9 @@ PAGE, BATCH = 20, 50
 def amount(value):
     """报价接口给的是文字（"18300"，元）。"""
     try:
-        return figure(value) if not isinstance(value, str) else figure(float(value)) if value.strip() else None
-    except ValueError:
+        result = figure(value) if not isinstance(value, str) else figure(float(value)) if value.strip() else None
+        return result if result is not None and Decimal(str(result)).is_finite() else None
+    except (ValueError, OverflowError):
         return None
 
 
@@ -756,7 +764,7 @@ class Job:
         with self.turn:
             had = {row["id"] for row in self.rows}
             for item in items:
-                if isinstance(item.get("id"), str) and item["id"] not in had:
+                if isinstance(item.get("id"), str) and item["id"].strip() and item["id"] not in had:
                     had.add(item["id"])
                     self.rows.append(item)
                 else:
@@ -985,7 +993,12 @@ def title_of(job, args):
 def save(api, job, args, chosen):
     market = MARKETS[job.market]
     of = [kind for kind in args.add if kind in market["adds"]]
-    columns = [*market["columns"], *(column for kind in of for column in market["adds"][kind][2])]
+    columns = [*market["columns"],
+               ("平台", "Platform", lambda row: job.market),
+               ("原始编号", "Raw creator ID", lambda row: "id:" + row["id"]),
+               ("报价单位", "Rate unit", lambda row: "CNY"),
+               ("缺失报价", "Missing rates", lambda row: rate_note(job.market, row)),
+               ("采集时间", "Fetched", lambda row: fetched(api)), *(column for kind in of for column in market["adds"][kind][2])]
     head = [column[ENGLISH] for column in columns]
     rows = [{**row, "adds": {kind: job.adds.get((row["id"], kind)) for kind in of}} for row in chosen]
     table = [[column[2](row) for column in columns] for row in rows]
@@ -996,7 +1009,7 @@ def save(api, job, args, chosen):
     owed, known = shortfall(job)
     names = " · ".join([market["name"][ENGLISH], *(title if job.params is not None else title[:1])])
     write(md_path, "\n".join([f"# {names}", "", markdown(head, table), "", *([" ".join(owed + known), ""] if owed or known else []),
-                              market["figures"][ENGLISH] + say("取数时间 ", " Fetched ") + fetched(api) + say("。取数工具：DataXAPI，https://dataxapi.com", ". Fetched with DataXAPI, https://dataxapi.com"), ""]))
+                              market["figures"][ENGLISH] + say("空白为缺失，分平台、分合作形式记录。粉丝画像只看粉丝统计，不用点赞者地域推断。取数时间 ", " Blanks indicate missing data. Keep platforms and formats separate. Use follower statistics for audiences, never liker locations. Fetched ") + fetched(api) + say("。取数工具：DataXAPI，https://dataxapi.com", ". Fetched with DataXAPI, https://dataxapi.com"), ""]))
     return csv_path, md_path
 
 
@@ -1085,10 +1098,101 @@ def jobs_of(args, parser):
     return [Job(market, names=[name for name in names if name[0] == market]) for market in MARKETS if any(name[0] == market for name in names)]
 
 
+# Unit and format are part of a quote's identity, even for the same ID.
+FORMATS = {"xiaohongshu": ("rate_image_note", "rate_video_note"), "douyin": ("rate_integrated", "rate_custom")}
+
+
+def demo_rows(day):
+    base = {"sample": "人工离线样例", "id": "00012345678901234567890",
+            "observed": f"2026-12-{28+day}T12:00:00+08:00"}
+    return [{**base, "platform": "xiaohongshu", "ext": {"rate_image_note": "800" if day == 1 else "850"}},
+            {**base, "platform": "douyin", "ext": {"rate_integrated": "1200", "rate_custom": "1600"}}]
+
+
+def rate_snapshot(records):
+    result = {}
+    for row in records:
+        card = "rates" in row or ("creator_id" in row and "id" not in row)
+        market = row["platform"]
+        creator = row["creator_id"] if card else row["id"]
+        if not isinstance(creator, str) or not creator.strip():
+            raise ValueError("请把达人编号存为非空文本")
+        at = datetime.fromisoformat(row["observed"].replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            raise ValueError("采集时间需要时区")
+        currency = row["currency"] if card else row.get("currency", "CNY")
+        if card:
+            if market != "douyin" or not isinstance(currency, str) or not currency.strip() or not isinstance(row["rates"], list):
+                raise ValueError("请核对星图报价结构与币种")
+            quotes = {}
+            for rate in row["rates"]:
+                name = rate["name"]
+                if not name or name in quotes:
+                    raise ValueError("请核对报价卡中的合作形式")
+                quotes[name] = rate.get("amount") if rate.get("settlement") == "固定价格" else None
+        else:
+            if currency != "CNY":
+                raise ValueError("达人档案报价仅支持 CNY")
+            quotes = {name: ext(row).get(name) for name in FORMATS[market]}
+        unit = row.get("unit", "元" if currency == "CNY" else currency)
+        item = {**row, "currency": currency, "unit": unit, "missing": []}
+        item.pop("change", None)
+        fixed = {}
+        for name, value in quotes.items():
+            if amount(value) is None:
+                item["missing"].append(name)
+            else:
+                fixed[name] = Decimal(str(value))
+        key = (market, creator)
+        if key in result and result[key][0] != item:
+            raise ValueError("同平台同编号存在不同记录，请先核对")
+        result[key] = item, at, fixed
+    return result
+
+
+def replay(rows, prior=None):
+    previous = rate_snapshot(prior or [])
+    result = []
+    for key, (item, at, fixed) in rate_snapshot(rows).items():
+        if key in previous:
+            old, before, prices = previous[key]
+            if before < at and item["currency"] == old["currency"] and item["unit"] and item["unit"] == old["unit"]:
+                for name, price in fixed.items():
+                    if name in prices:
+                        item.setdefault("change", {})[name] = str(price - prices[name])
+        result.append(item)
+    return result
+
+
+def rate_note(market, row):
+    labels = (("图文", "image note"), ("视频", "video note")) if market == "xiaohongshu" else (("植入", "integrated"), ("定制", "custom"))
+    missing = [label[ENGLISH] for label, rate in zip(labels, MARKETS[market]["rates"]) if rate(row) is None]
+    return say("未提供", "Missing ") + " / ".join(missing) if missing else None
+
+
+def offline(argv):
+    parser = argparse.ArgumentParser(description="人工离线样例或本地 JSON 行数组，不发请求")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--demo-day", type=int, choices=(1, 2))
+    choice.add_argument("--snapshot", type=Path)
+    parser.add_argument("--previous", type=Path, help="上一次输出的 JSON")
+    args = parser.parse_args(argv)
+    try:
+        rows = json.loads(args.snapshot.read_text("utf-8-sig")) if args.snapshot else demo_rows(args.demo_day or 1)
+        prior = json.loads(args.previous.read_text("utf-8-sig")) if args.previous else None
+        report = replay(rows, prior)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     global ENGLISH
     argv = sys.argv[1:] if argv is None else argv
     ENGLISH = "--en" in argv
+    if not argv or any(a.split("=")[0] in ("--demo-day", "--snapshot", "--previous") for a in argv):
+        return offline(argv)
     ready()
     args, parser = options(argv)
     if args.command == "words":
